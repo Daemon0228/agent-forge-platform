@@ -2,7 +2,7 @@
 
 # AgentForge
 
-**Production-grade multi-tenant AI Agent runtime and full-stack workbench — combining an Agent Harness with Event Sourcing, SSE resume, Redis concurrency governance, HITL checkpoints, and dual-mode sandboxing.**
+**Full-stack multi-tenant AI Agent runtime reference workbench — combining an Agent Harness with Event Sourcing, SSE `Last-Event-ID` resume, HITL approval checkpoints, optimistic locking, and dual-mode sandboxing.**
 
 <p>
   <a href="README_ZH.md">简体中文</a> ·
@@ -14,7 +14,7 @@
 <p>
   <a href="https://github.com/Daemon0228/agent-forge-platform/actions/workflows/ci.yml"><img src="https://github.com/Daemon0228/agent-forge-platform/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776ab?style=flat-square" alt="Python 3.10+" />
-  <img src="https://img.shields.io/badge/Backend-FastAPI_%7C_PostgreSQL_%7C_Redis-0f766e?style=flat-square" alt="Backend" />
+  <img src="https://img.shields.io/badge/Backend-FastAPI_%7C_SQLite_%7C_Redis-0f766e?style=flat-square" alt="Backend" />
   <img src="https://img.shields.io/badge/Frontend-React_19_%7C_TypeScript-2563eb?style=flat-square" alt="Frontend" />
   <img src="https://img.shields.io/badge/Sandbox-Docker_%2F_Process-dc2626?style=flat-square" alt="Sandbox" />
   <img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square" alt="MIT License" />
@@ -40,7 +40,7 @@ flowchart TB
     NX --> API["FastAPI Multi-Tenant API<br/>(PBKDF2 + HS256 JWT + Workspace RBAC)"]
 
     API --> REDIS["Coordination Layer<br/>(Redis 7 / In-Memory Fallback)<br/>Sliding-Window Rate Limit · Idempotency-Key · Session Lock · EventBus"]
-    API --> DB["Persistence Layer<br/>(PostgreSQL 16 / SQLite Fallback)<br/>Append-Only session_events · agent_runs.version Optimistic Lock · token_ledger"]
+    API --> DB["Persistence Layer<br/>(SQLite Runtime · PostgreSQL DDL Template)<br/>Append-Only session_events · agent_runs.version Optimistic Lock · token_ledger"]
 
     API --> RT["Agent Runtime Engine"]
     subgraph Runtime["Agent Harness Runtime"]
@@ -83,7 +83,7 @@ sequenceDiagram
 | :--- | :--- |
 | **Multi-Tenant Auth & Security** | PBKDF2-HMAC-SHA256 password hashing, HS256 JWT, RBAC (`admin` / `member` / `viewer`), workspace-scoped access isolation |
 | **Event Sourcing & Optimistic Locking** | Append-only `session_events` with monotonic `seq` enabling exact `Last-Event-ID` SSE replay; `agent_runs.version` optimistic locking prevents stale worker overwrites |
-| **Concurrency Governance** | Sliding-window rate limiting (HTTP 429 + `Retry-After`), `Idempotency-Key` deduplication, per-session locking, real-time EventBus (Redis in prod, zero-dependency in-memory locally) |
+| **Concurrency Governance** | Sliding-window rate limiting (HTTP 429 + `Retry-After`), `Idempotency-Key` deduplication, per-session locking, real-time EventBus (Redis or zero-dependency in-memory locally) |
 | **Agent Harness Runtime** | Read-only tool parallelism (`asyncio.gather`), write serial barrier, Pydantic v2 schema validation, deterministic Pre/PostToolUse hooks, HITL `WAITING_APPROVAL` checkpoint/resume |
 | **Prompt Cache Protection** | Immutable prefix preservation: oversized outputs automatically offload to disk artifacts with head/tail previews; cooldown hysteresis prevents compaction thrashing |
 | **Hardened Dual Sandbox** | `DockerSandbox` (`--network=none --read-only --cap-drop=ALL --pids-limit=64`) with automatic fallback to `ProcessSandbox` (path traversal lock, dangerous command policy, process-tree kill, regex secret scrubbing) |
@@ -111,6 +111,14 @@ agent-forge-platform/
 ├── docs/AGENT_ARCHITECTURE_COMPARISON.md
 └── docker-compose.yml
 ```
+
+---
+
+## Current Scope & Known Limitations
+
+- **Persistence**: The FastAPI app (`backend/app/main.py`) currently initializes SQLite (`Database(cfg.database_path)`) for all runtime storage. `deploy/migrations/001_init_schema.sql` and `docker-compose.yml` include a PostgreSQL schema/container template, which is not yet wired to the active Python storage driver.
+- **Redis rate-limit atomicity**: `RedisCoordinator.check_rate_limit` (`backend/app/cache/coordinator.py`) runs `ZCARD` and `ZADD` in two separate pipelines rather than an atomic Lua script; high-concurrency strict enforcement would move this check-and-insert into Lua.
+- **Test scope**: Automated CI exercises the full 6-case end-to-end suite against the local SQLite + in-memory coordinator + simulated LLM stack.
 
 ---
 
@@ -145,7 +153,7 @@ python loadtest/async_bench.py
 cd backend
 uvicorn app.main:app --reload --port 8000
 
-# Full production stack (PostgreSQL + Redis + Backend + Frontend + Nginx)
+# Container stack template (Compose includes PostgreSQL/Redis services; backend currently persists to SQLite)
 docker compose up --build
 # Open http://localhost:8080
 ```

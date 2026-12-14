@@ -2,7 +2,7 @@
 
 # AgentForge
 
-**生产级多租户 AI Agent 运行时与全栈工作台：将 Agent Harness 与事件溯源、SSE 断线补帧、Redis 并发治理、人工审批断点续跑及双模沙箱融为一体。**
+**多租户 AI Agent 运行时与全栈参考工作台：将 Agent Harness 与事件溯源、SSE 断线补帧、并发协调、人工审批断点续跑及双模沙箱结合为可运行的端到端原型。**
 
 <p>
   <a href="README.md">English</a> ·
@@ -14,7 +14,7 @@
 <p>
   <a href="https://github.com/Daemon0228/agent-forge-platform/actions/workflows/ci.yml"><img src="https://github.com/Daemon0228/agent-forge-platform/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776ab?style=flat-square" alt="Python 3.10+" />
-  <img src="https://img.shields.io/badge/Backend-FastAPI_%7C_PostgreSQL_%7C_Redis-0f766e?style=flat-square" alt="Backend" />
+  <img src="https://img.shields.io/badge/Backend-FastAPI_%7C_SQLite_%7C_Redis-0f766e?style=flat-square" alt="Backend" />
   <img src="https://img.shields.io/badge/Frontend-React_19_%7C_TypeScript-2563eb?style=flat-square" alt="Frontend" />
   <img src="https://img.shields.io/badge/Sandbox-Docker_%2F_Process-dc2626?style=flat-square" alt="Sandbox" />
   <img src="https://img.shields.io/badge/License-MIT-475569?style=flat-square" alt="MIT License" />
@@ -26,9 +26,9 @@
 
 ## 项目定位
 
-**AgentForge** 是一个将 **Agent Harness 运行时内核** 与 **生产级多租户全栈工程底座** 结合的完整开源参考实现，系统吸收了 **Claude Code**、**OpenAI Codex CLI**、**OpenClaw**、**Pi Agent** 与 **DeepSeek Harness** 的核心架构设计（完整六大模块对比与 ADR 决策见 [docs/AGENT_ARCHITECTURE_COMPARISON.md](docs/AGENT_ARCHITECTURE_COMPARISON.md)）。
+**AgentForge** 是一个将 **Agent Harness 运行时内核** 与 **多租户全栈工作台** 结合的开源参考原型，系统吸收了 **Claude Code**、**OpenAI Codex CLI**、**OpenClaw**、**Pi Agent** 与 **DeepSeek Harness** 的核心架构设计（完整六大模块对比与 ADR 决策见 [docs/AGENT_ARCHITECTURE_COMPARISON.md](docs/AGENT_ARCHITECTURE_COMPARISON.md)）。
 
-项目默认提供**本地零外部依赖降级运行模式**（SQLite + 内存协调层 + 内置模拟 LLM + 进程沙箱），克隆后 10 秒内即可跑通全套端到端测试与并发压测；同时提供完整的 `docker-compose.yml`、PostgreSQL DDL、Redis 协调层与无缓冲 Nginx SSE 反代配置。
+项目默认采用**本地零外部依赖运行模式**（SQLite + 内存协调层 + 内置模拟 LLM + 进程沙箱），克隆后即可直接跑通全套端到端测试与本地异步并发压测；仓库内同时保留了 `docker-compose.yml`、PostgreSQL DDL 模板、Redis 协调实现与无缓冲 Nginx SSE 反代配置。
 
 ---
 
@@ -40,7 +40,7 @@ flowchart TB
     NX --> API["FastAPI 多租户服务<br/>(PBKDF2 + HS256 JWT + Workspace RBAC)"]
 
     API --> REDIS["高并发协调层<br/>(Redis 7 / 本地内存降级)<br/>滑动窗口限流 · Idempotency-Key 幂等 · Session 锁 · EventBus"]
-    API --> DB["持久化层<br/>(PostgreSQL 16 / SQLite 降级)<br/>Append-only session_events · agent_runs.version 乐观锁 · token_ledger"]
+    API --> DB["持久化层<br/>(SQLite 运行时 · PostgreSQL DDL 模板)<br/>Append-only session_events · agent_runs.version 乐观锁 · token_ledger"]
 
     API --> RT["Agent Runtime 引擎"]
     subgraph Runtime["Agent Harness 核心运行时"]
@@ -62,12 +62,20 @@ flowchart TB
    - `agent_runs.version` 乐观锁防止多 Worker 并发覆盖状态；
    - `token_ledger` 账本表支持索引友好的 SQL 聚合与 Prompt Cache 命中率监控。
 3. **高并发协调治理**：滑动窗口限流（HTTP 429 + `Retry-After`）、`Idempotency-Key` 幂等去重、Session 级分布式锁与实时 EventBus。
-4. **生产级 Agent Runtime**：
+4. **Agent Runtime 核心能力**：
    - 只读工具并发 + 写操作串行屏障 + Pydantic v2 Schema 强校验；
    - **Human-in-the-Loop 高危审批挂起与断点续跑**（`WAITING_APPROVAL` 持久化 Checkpoint → 前端审批 → 续跑完成）；
    - **Prompt Cache 前缀保护**：大输出自动落盘仅返回首尾预览，配合防抖冷却机制杜绝压缩抖动；
-   - **双模沙箱**：生产 `DockerSandbox`（禁网、只读根文件系统、禁用 Capabilities、PID 限额），本地无 Docker 自动降级 `ProcessSandbox`。
+   - **双模沙箱**：`DockerSandbox`（禁网、只读根文件系统、禁用 Capabilities、PID 限额），本地无 Docker 自动降级 `ProcessSandbox`。
 5. **全栈交付与压测验证**：React 19 + TS 前端工作台、关闭 SSE 缓冲的 Nginx 反代、`docker-compose.yml` 与 `k6` / `Locust` / `asyncio` 压测脚本。
+
+---
+
+## 当前边界与已知局限
+
+- **持久化实现**：FastAPI 入口（`backend/app/main.py`）当前固定初始化 SQLite（`Database(cfg.database_path)`）。`deploy/migrations/001_init_schema.sql` 与 `docker-compose.yml` 提供 PostgreSQL 建表与编排模板，尚未接入实际运行时驱动。
+- **Redis 限流原子性**：`RedisCoordinator.check_rate_limit`（`backend/app/cache/coordinator.py`）目前将 `ZCARD` 检查与 `ZADD` 写入拆为两次 pipeline 调用，高并发严格限流场景需改为单次 Lua 脚本执行。
+- **测试边界**：CI 自动化测试覆盖本地 SQLite + 内存协调层 + 模拟 LLM 的 6 项端到端主链路。
 
 ---
 
@@ -88,9 +96,10 @@ cd backend
 uvicorn app.main:app --reload --port 8000
 ```
 
-### 生产容器一键启动
+### 容器编排模板
 
 ```bash
+# 注：Compose 含 PostgreSQL/Redis 模板，后端运行时当前仍使用 SQLite 持久化
 docker compose up --build
 # 访问 http://localhost:8080
 ```
