@@ -75,6 +75,13 @@ sequenceDiagram
     API-->>Client: SSE event: run_completed
 ```
 
+### Live Workbench Preview (HITL Approval Checkpoint & SSE Resume)
+
+<p align="center">
+  <img src="docs/screenshots/agentforge-hitl-approval.png" alt="AgentForge Workbench paused at WAITING_APPROVAL modal for write_file" width="49%" />
+  <img src="docs/screenshots/agentforge-completed-replay.png" alt="AgentForge Workbench resumed via SSE Last-Event-ID with updated Prompt Cache and cost ledger" width="49%" />
+</p>
+
 ---
 
 ## Key Capabilities

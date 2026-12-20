@@ -52,6 +52,13 @@ flowchart TB
     BAR --> SB["双模式安全沙箱<br/>DockerSandbox (--network=none --read-only --cap-drop=ALL)<br/>ProcessSandbox (路径锁定 / 命令策略 / 杀进程树 / 密钥脱敏)"]
 ```
 
+### 工作台界面实拍（高危审批挂起与 SSE 断点续跑）
+
+<p align="center">
+  <img src="docs/screenshots/agentforge-hitl-approval.png" alt="AgentForge 工作台触发 write_file 高危工具人工审批弹窗" width="49%" />
+  <img src="docs/screenshots/agentforge-completed-replay.png" alt="批准后通过 SSE Last-Event-ID 断点续跑完成并刷新成本与缓存命中账本" width="49%" />
+</p>
+
 ---
 
 ## 核心工程特性
